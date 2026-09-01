@@ -1,5 +1,183 @@
-const Vendor=require('../models/Vendor');const {getJson}=require('../utils/serviceClient');const {ok,fail}=require('../utils/apiResponse');const PRODUCT=()=>process.env.PRODUCT_SERVICE_URL||'http://localhost:5003';const ORDER=()=>process.env.ORDER_SERVICE_URL||'http://localhost:5005';
-async function profile(req,res){const v=await Vendor.findOne({userId:req.user.id}).lean();if(!v)return fail(res,'Vendor profile not found.',404);ok(res,v);}
-async function dashboard(req,res){const pr=await getJson(PRODUCT(),`/api/products?vendorId=${encodeURIComponent(req.user.id)}&limit=100`);const or=await getJson(ORDER(),`/internal/orders/vendor/${req.user.id}/items`);const ir=await getJson(process.env.SUPPORT_SERVICE_URL||'http://localhost:5011',`/internal/issues/vendor/${req.user.id}/count`);const products=pr.data?.data?.items||[];const items=or.data?.data||[];const orderIds=[...new Set(items.map(i=>String(i.orderId)))];const sales=items.reduce((s,i)=>s+i.quantity*i.unitPrice,0);ok(res,{products:products.length,orders:orderIds.length,lowStock:products.filter(p=>p.stock<10).length,openIssues:ir.data?.data?.count||0,sales});}
-async function internalCreate(req,res){const v=await Vendor.create(req.body);ok(res,v,'Vendor created.',201);}async function internalGetByUser(req,res){const v=await Vendor.findOne({userId:req.params.userId}).lean();if(!v)return fail(res,'Vendor not found.',404);ok(res,v);}async function internalList(req,res){ok(res,await Vendor.find().sort({createdAt:-1}).lean());}async function internalUpdate(req,res){const v=await Vendor.findByIdAndUpdate(req.params.id,req.body,{new:true,runValidators:true});if(!v)return fail(res,'Vendor not found.',404);ok(res,v);}async function internalRemove(req,res){const v=await Vendor.findByIdAndDelete(req.params.id);if(!v)return fail(res,'Vendor not found.',404);ok(res,v);}
-module.exports={profile,dashboard,internalCreate,internalGetByUser,internalList,internalUpdate,internalRemove};
+const Vendor = require("../models/Vendor");
+const { getJson } = require("../utils/serviceClient");
+const { ok, fail } = require("../utils/apiResponse");
+
+const PRODUCT = () =>
+  process.env.PRODUCT_SERVICE_URL || "http://localhost:5003";
+
+const ORDER = () =>
+  process.env.ORDER_SERVICE_URL || "http://localhost:5005";
+
+const SUPPORT = () =>
+  process.env.SUPPORT_SERVICE_URL || "http://localhost:5011";
+
+
+async function profile(req, res) {
+  const userId = String(req.user?._id || req.user?.id || "");
+
+  if (!userId) {
+    return fail(res, "Authenticated user id is missing.", 401);
+  }
+
+  const vendor = await Vendor.findOne({
+    userId,
+  }).lean();
+
+  if (!vendor) {
+    return fail(res, "Vendor profile not found.", 404);
+  }
+
+  return ok(res, vendor);
+}
+
+
+async function dashboard(req, res) {
+  const userId = String(req.user?._id || req.user?.id || "");
+
+  if (!userId) {
+    return fail(res, "Authenticated user id is missing.", 401);
+  }
+
+  const [
+    productsResponse,
+    ordersResponse,
+    issuesResponse,
+  ] = await Promise.all([
+    getJson(
+      PRODUCT(),
+      `/api/products?vendorId=${encodeURIComponent(userId)}&limit=100`,
+    ),
+
+    getJson(
+      ORDER(),
+      `/internal/orders/vendor/${encodeURIComponent(userId)}/items`,
+    ),
+
+    getJson(
+      SUPPORT(),
+      `/internal/issues/vendor/${encodeURIComponent(userId)}/count`,
+    ),
+  ]);
+
+  const products =
+    productsResponse.data?.data?.items || [];
+
+  const items =
+    ordersResponse.data?.data || [];
+
+  const orderIds = [
+    ...new Set(
+      items.map((item) => String(item.orderId)),
+    ),
+  ];
+
+  const sales = items.reduce(
+    (sum, item) =>
+      sum + Number(item.quantity || 0) * Number(item.unitPrice || 0),
+    0,
+  );
+
+  const openIssues =
+    issuesResponse.data?.data?.count || 0;
+
+  return ok(res, {
+    products: products.length,
+
+    orders: orderIds.length,
+
+    lowStock: products.filter(
+      (product) => Number(product.stock || 0) < 10,
+    ).length,
+
+    openIssues,
+
+    sales,
+  });
+}
+
+
+async function internalCreate(req, res) {
+  const vendor = await Vendor.create(req.body);
+
+  return ok(
+    res,
+    vendor,
+    "Vendor created.",
+    201,
+  );
+}
+
+
+async function internalGetByUser(req, res) {
+  const vendor = await Vendor.findOne({
+    userId: req.params.userId,
+  }).lean();
+
+  if (!vendor) {
+    return fail(
+      res,
+      "Vendor not found.",
+      404,
+    );
+  }
+
+  return ok(res, vendor);
+}
+
+
+async function internalList(req, res) {
+  const vendors = await Vendor.find()
+    .sort({ createdAt: -1 })
+    .lean();
+
+  return ok(res, vendors);
+}
+
+
+async function internalUpdate(req, res) {
+  const vendor = await Vendor.findByIdAndUpdate(
+    req.params.id,
+    req.body,
+    {
+      new: true,
+      runValidators: true,
+    },
+  );
+
+  if (!vendor) {
+    return fail(
+      res,
+      "Vendor not found.",
+      404,
+    );
+  }
+
+  return ok(res, vendor);
+}
+
+
+async function internalRemove(req, res) {
+  const vendor =
+    await Vendor.findByIdAndDelete(req.params.id);
+
+  if (!vendor) {
+    return fail(
+      res,
+      "Vendor not found.",
+      404,
+    );
+  }
+
+  return ok(res, vendor);
+}
+
+
+module.exports = {
+  profile,
+  dashboard,
+  internalCreate,
+  internalGetByUser,
+  internalList,
+  internalUpdate,
+  internalRemove,
+};
